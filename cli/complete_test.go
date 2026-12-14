@@ -232,8 +232,8 @@ func TestCompleteOutputFormat(t *testing.T) {
 }
 
 type deployHandler struct {
-	Env    string `cli:"env,e" usage:"target environment"`
-	Wait   int    `cli:"wait"  usage:"seconds to wait"`
+	Env    string `cli:"env,e"   usage:"target environment"`
+	Wait   int    `cli:"wait"    usage:"seconds to wait"`
 	DryRun bool   `cli:"dry-run" usage:"print the plan only"`
 }
 
