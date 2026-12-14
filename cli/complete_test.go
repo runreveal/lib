@@ -231,6 +231,96 @@ func TestCompleteOutputFormat(t *testing.T) {
 	}
 }
 
+type deployHandler struct {
+	Env    string `cli:"env,e" usage:"target environment"`
+	Wait   int    `cli:"wait"  usage:"seconds to wait"`
+	DryRun bool   `cli:"dry-run" usage:"print the plan only"`
+}
+
+func (d *deployHandler) Run(_ context.Context, _ []string) error {
+	return nil
+}
+
+// Complete suggests services for the first position and echoes the prior
+// positional args back so tests can assert on what the framework passed.
+func (d *deployHandler) Complete(
+	_ context.Context, args []string,
+) []cli.Completion {
+	if len(args) == 0 {
+		return []cli.Completion{{Value: "api"}, {Value: "web"}}
+	}
+	return []cli.Completion{{Value: "after-" + strings.Join(args, "+")}}
+}
+
+func (d *deployHandler) CompleteFlag(
+	_ context.Context, flag string, _ []string,
+) []cli.Completion {
+	if flag == "env" {
+		return []cli.Completion{{Value: "prod"}, {Value: "staging"}}
+	}
+	return nil
+}
+
+func TestComplete_FlagValuesAndPositions(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"long flag value", []string{"deploy", "--env", ""}, []string{"prod", "staging"}},
+		{"short flag value with prefix", []string{"deploy", "-e", "st"}, []string{"staging"}},
+		{"flag value without completions", []string{"deploy", "--wait", ""}, nil},
+		{"first position", []string{"deploy", ""}, []string{"api", "web"}},
+		{"flag values are not positional", []string{"deploy", "--env", "prod", "api", ""}, []string{"after-api"}},
+		{"bool flags take no value", []string{"deploy", "--dry-run", ""}, []string{"api", "web"}},
+		{"inline flag value", []string{"deploy", "--env=prod", ""}, []string{"api", "web"}},
+		{"prior arg equal to current", []string{"deploy", "api", "api"}, nil},
+		{"typed command completes itself", []string{"deploy"}, []string{"deploy"}},
+		{"completion shells", []string{"completion", "z"}, []string{"zsh"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			app := cli.New("testapp", "A test application", cli.WithOutput(&buf))
+			app.AddCommand(cli.Command("deploy", "Deploy a service", &deployHandler{}))
+
+			code := app.Run(context.Background(), append([]string{"__complete"}, tt.args...))
+			assert.Equal(t, 0, code)
+
+			var got []string
+			for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+				if line != "" {
+					got = append(got, strings.SplitN(line, "\t", 2)[0])
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestComplete_PositionalHidesSubcommands(t *testing.T) {
+	var buf bytes.Buffer
+	app := cli.New("testapp", "A test application", cli.WithOutput(&buf))
+	app.AddCommand(cli.Command("deploy", "Deploy a service", &deployHandler{},
+		cli.Command("status", "Show status", &serveHandler{}),
+	))
+
+	app.Run(context.Background(), []string{"__complete", "deploy", ""})
+	assert.Contains(t, buf.String(), "status")
+
+	buf.Reset()
+	app.Run(context.Background(), []string{"__complete", "deploy", "api", ""})
+	assert.NotContains(t, buf.String(), "status")
+}
+
+func TestFishCompletionPassesCurrentToken(t *testing.T) {
+	var buf bytes.Buffer
+	app := newTestApp(&buf)
+
+	app.Run(context.Background(), []string{"completion", "fish"})
+	assert.Contains(t, buf.String(), `__complete $words[2..-1] "$current"`)
+}
+
 func TestComplete_Aliases(t *testing.T) {
 	newAliasApp := func(buf *bytes.Buffer) *cli.App {
 		app := cli.New("testapp", "A test application", cli.WithOutput(buf))
