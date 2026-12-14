@@ -286,7 +286,9 @@ func (d *DaemonCmd) Run(ctx context.Context, args []string) error {
 eval "$(myapp completion bash)"   # or zsh, fish
 ```
 
-Handlers can provide custom completions for positional args:
+Handlers can provide custom completions for positional args. `args` holds the
+positional args typed before the word being completed, so `len(args)` is the
+position being completed:
 
 ```go
 func (g *GetCmd) Complete(ctx context.Context, args []string) []cli.Completion {
@@ -296,6 +298,21 @@ func (g *GetCmd) Complete(ctx context.Context, args []string) []cli.Completion {
     }
 }
 ```
+
+Handlers can also complete the values of non-boolean flags. `flag` is the
+long name without dashes:
+
+```go
+func (g *GetCmd) CompleteFlag(ctx context.Context, flag string, args []string) []cli.Completion {
+    if flag == "namespace" {
+        return []cli.Completion{{Value: "default"}, {Value: "kube-system"}}
+    }
+    return nil
+}
+```
+
+The framework filters both by the prefix being typed. A flag waiting for its
+value never falls back to subcommand or positional completions.
 
 ### Default Config
 
